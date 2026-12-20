@@ -360,3 +360,10 @@ def test_non_english_header_lines_stripped_but_english_kept():
     text = "[भाग 1-खण्ड 3(i)] भारत का राजपत्र: असाधारण\nNo refund shall be granted after four hours.\nRs. 60"
     out = strip_non_english_lines(text)
     assert "भारत" not in out and "four hours" in out and "Rs. 60" in out
+
+
+def test_stray_devanagari_glyphs_in_english_lines_cleaned():
+    from app.rag.text_cleaner import strip_non_english_lines
+    out = strip_non_english_lines("(०) “clerkage” means a charge.\nfiled within तार time limits\nVARY (Vikram आधी)")
+    assert "(0)" in out and "time limits" in out
+    assert not any(0x0900 <= ord(c) <= 0x097F for c in out)

@@ -8,6 +8,8 @@ from app.rag.models import Page
 
 _ZERO_WIDTH = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"), None)
 _LIST_ITEM = re.compile(r"^\s*(?:[-•*▪●]|\(?[0-9ivxlcdmIVXLCDM]{1,4}[\).]|\(?[a-zA-Z][\).])\s+")
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]+")
+_DEVANAGARI_DIGITS = {0x0966 + i: ord(str(i)) for i in range(10)}
 _PAGE_NUMBER_LINE = re.compile(r"^\s*(?:page\s*)?\d{1,4}(?:\s*(?:of|/)\s*\d{1,4})?\s*$", re.I)
 
 
@@ -91,7 +93,11 @@ def strip_non_english_lines(text: str) -> str:
         letters = sum(c.isalpha() for c in line)
         if letters >= 3 and non_latin_ratio(line) > 0.5:
             continue
-        keep.append(line)
+        # Stray glyphs in English lines are OCR misreads: map Devanagari digits to ASCII,
+        # then drop any remaining Devanagari characters.
+        line = line.translate(_DEVANAGARI_DIGITS)
+        line = _DEVANAGARI.sub("", line)
+        keep.append(re.sub(r"[ \t]{2,}", " ", line).rstrip())
     return "\n".join(keep)
 
 
