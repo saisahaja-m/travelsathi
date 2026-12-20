@@ -67,3 +67,12 @@ Conversation memory (Supabase) and knowledge retrieval (FAISS) are separate stor
 14. Interview preparation.
 
 Each phase ends with a summary, files changed, and real test output.
+
+## 6. Phase 3 notes (ingestion)
+
+- **Sources**: PDFs listed in `backend/data/manifest.json` (metadata is never guessed; an unlisted PDF is skipped and reported) and pasted-text files (`.txt`/`.md`) using the `=== SOURCE START ===` block format, which carries its own metadata. Pasted text has no pages, so its citation locator is the section heading. Status defaults to `uncertain` unless explicitly set.
+- **Cleaning**: Unicode NFKC, zero-width removal, de-hyphenation, hard-wrap joining (list items kept on their own lines), and removal of running headers/footers only from page edges and only when repeated on >= 60% of pages. Digits count as variable only on "Page N of M" style lines.
+- **Chunking**: sentence-aware, per-page/section, overlap, qualifier sentences ("Provided that", "However", "Except"...) glued to the previous sentence, abbreviations such as "Rs." not split.
+- **Embeddings**: `all-MiniLM-L6-v2` by default. `local-hash-v1` is a download-free development stand-in. The index records model + dimension and refuses to load/search under a different one.
+- **Index**: `IndexFlatIP` on normalised vectors, atomic rebuild (temp dir then swap), duplicate detection by content hash, version id derived from chunk hashes.
+- **Command**: `cd backend && python -m scripts.build_index` (add `--embedding-model local-hash-v1` for the stand-in).
