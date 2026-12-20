@@ -111,6 +111,10 @@ class FaissStore:
         store._hashes = {c.content_hash for c in store.chunks}
         return store
 
+    def cosine(self, query_vec: np.ndarray, idx: int) -> float:
+        """Cosine similarity between the query and stored vector `idx` (flat index => exact)."""
+        return float(np.dot(np.asarray(query_vec, dtype=np.float32).ravel(), self.index.reconstruct(int(idx))))
+
     def search(
         self,
         query_vec: np.ndarray,

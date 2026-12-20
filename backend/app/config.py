@@ -44,6 +44,14 @@ class Settings(BaseSettings):
     chunk_overlap: int = Field(120, ge=0)
     similarity_threshold: float = Field(0.35, ge=-1.0, le=1.0)  # calibrated in Phase 11
 
+    retrieval_mode: Literal["vector", "bm25", "hybrid"] = "hybrid"
+    fusion_method: Literal["rrf", "weighted"] = "rrf"
+    hybrid_alpha: float = Field(0.6, ge=0.0, le=1.0)  # vector weight for 'weighted' fusion
+    rrf_k: int = Field(60, ge=1)
+    candidate_pool: int = Field(20, ge=1, le=200)  # candidates fetched per retriever before fusion
+    min_coverage: float = Field(0.25, ge=0.0, le=1.0)  # min IDF-weighted query-term coverage
+    include_historical: bool = False  # historical documents are excluded from retrieval by default
+
     # --- Memory / token budgets ---
     max_history_messages: int = Field(10, ge=0, le=50)
     max_context_tokens: int = Field(6000, ge=500)

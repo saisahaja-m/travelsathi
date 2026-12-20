@@ -76,3 +76,14 @@ class Chunk:
     @classmethod
     def from_dict(cls, d: dict) -> "Chunk":
         return cls(**d)
+
+
+@dataclass
+class RetrievedChunk:
+    chunk: Chunk
+    index: int  # row in the vector store / BM25 index
+    vector_score: float = 0.0  # cosine similarity (always computed, even for BM25-only hits)
+    bm25_score: float = 0.0
+    fused_score: float = 0.0
+    coverage: float = 0.0  # IDF-weighted query-term coverage, 0..1
+    rerank_score: float = 0.0

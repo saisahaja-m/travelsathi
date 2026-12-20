@@ -94,3 +94,18 @@ Why this is safe:
 - Even a successfully injected "railway" verdict only reaches RAG, which has its own relevance threshold and grounding rules.
 - `app/agents` imports no retrieval code (checked by an AST test), so canned replies cannot trigger embeddings or FAISS.
 - `handle_railway_question` is chosen for *any* railway rule/policy question; whether the KB can answer is decided by retrieval (abstention), not by the router.
+
+## 8. Phase 5 notes (retrieval)
+
+Pipeline in `rag/retriever.py`:
+`normalize_query` -> embed (same model as index; mismatch raises) -> FAISS top-N (filtered) + BM25 top-N (filtered) -> fuse -> near-duplicate removal -> rerank -> top-K -> relevance gate.
+
+- **Scores.** `IndexFlatIP` on normalised vectors returns cosine similarity (higher is better), not a distance. The exact cosine of every candidate is computed (`FaissStore.cosine`), even for BM25-only hits, so the threshold always compares like with like.
+- **Fusion.** Default Reciprocal Rank Fusion `sum 1/(k + rank)`, k=60: no score scales to reconcile. Optional `weighted`: `alpha * minmax(cosine) + (1-alpha) * minmax(bm25)`. BM25 raw scores are never added to cosine.
+- **BM25.** Own implementation (Okapi, k1=1.5, b=0.75) with stop-words and a small stemmer so cancel/cancelled/cancellation match.
+- **Filters.** category, doc id, and status; `historical` documents are excluded unless `INCLUDE_HISTORICAL=true`.
+- **Reranker.** Lexical, local, deterministic: `0.5*coverage + 0.3*phrase + 0.2*fused_norm`. Behind a `Reranker` protocol so a cross-encoder can replace it later.
+- **Relevance gate.** Sufficient only if best cosine >= `SIMILARITY_THRESHOLD` AND best IDF-weighted query-term coverage >= `MIN_COVERAGE`. Terms absent from the whole corpus carry maximum weight, so out-of-KB questions score low coverage. Failure returns a reason string and the caller abstains.
+- **Citations** are built only from stored chunk metadata (`rag/citations.py`).
+
+Known limits (to be measured in Phase 11): thresholds are placeholders; with the stand-in embedder, questions that share vocabulary with the corpus but are not answered by it (e.g. "Tatkal booking timings", "pet dog on a train") can pass the gate. The generator's "say it is unavailable" rule is the second line of defence.
