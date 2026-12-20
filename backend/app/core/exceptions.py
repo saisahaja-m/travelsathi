@@ -44,6 +44,11 @@ class ProviderUnavailableError(AppError):
     code = "provider_unavailable"
 
 
+class DatabaseError(AppError):
+    status_code = 503
+    code = "database_unavailable"
+
+
 class RateLimitedError(AppError):
     status_code = 429
     code = "rate_limited"

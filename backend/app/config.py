@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -58,8 +58,9 @@ class Settings(BaseSettings):
 
     # --- Memory / token budgets ---
     max_history_messages: int = Field(10, ge=0, le=50)
-    max_context_tokens: int = Field(6000, ge=500)
+    max_context_tokens: int = Field(6000, ge=2000)  # INPUT budget: system + history + context + question
     max_output_tokens: int = Field(1024, ge=64)
+    model_context_window: int = Field(32768, ge=4096)  # conservative; set to your model's real window
 
     # --- Paths ---
     data_dir: Path = BACKEND_DIR / "data"
@@ -71,6 +72,12 @@ class Settings(BaseSettings):
         if size is not None and v >= size:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_SIZE")
         return v
+
+    @model_validator(mode="after")
+    def _budgets_fit_model_window(self) -> "Settings":
+        if self.max_context_tokens + self.max_output_tokens > self.model_context_window:
+            raise ValueError("MAX_CONTEXT_TOKENS + MAX_OUTPUT_TOKENS must not exceed MODEL_CONTEXT_WINDOW")
+        return self
 
     @property
     def allowed_origins(self) -> list[str]:

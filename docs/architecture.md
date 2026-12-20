@@ -122,3 +122,18 @@ Known limits (to be measured in Phase 11): thresholds are placeholders; with the
 3. The model must cite with `[S#]` and reply `INSUFFICIENT_CONTEXT` if the context is not enough; that sentinel is replaced by the same fixed abstention text (also when it arrives split across stream chunks).
 4. Citations returned to the user are built from stored metadata, only for markers that map to a real source. Unknown markers are reported (`invalid_markers`) and removed from non-streamed text; an answer with no valid citation is flagged `uncited`.
 5. If all providers fail, the user gets a generic "temporarily unavailable" error (HTTP 503); provider error details stay in the logs.
+
+## 10. Phase 7 notes (conversation memory)
+
+**Storage** (`database/repositories.py`): one `ConversationRepository` interface, an in-memory implementation for tests and a `SupabaseRepository` that calls PostgREST over HTTP with the *user's* JWT (so Row Level Security applies on top of explicit `user_id=eq.` filters). Plain `httpx` was chosen over supabase-py because only six simple calls are needed and the HTTP surface is explicit and testable. A conversation owned by someone else looks exactly like one that does not exist (404), IDs are validated as UUIDs before use in a query, and database error bodies are never returned to clients. The same contract tests run against both implementations; the Supabase one runs against a fake PostgREST that enforces RLS by JWT.
+
+**Database contract for the Phase 9 migration** (the repository already assumes it):
+- `conversations(id uuid pk, user_id uuid, title text, created_at, updated_at)`, `messages(id, conversation_id fk on delete cascade, user_id, role in ('user','assistant'), content, created_at, metadata jsonb)`.
+- A trigger on `messages` insert sets `conversations.updated_at = now()` so ordering never depends on the app server's clock.
+- RLS: `user_id = auth.uid()` for select/insert/update/delete, and message inserts must reference a conversation owned by the same user.
+
+**Budgets** (`memory/token_manager.py`): input = system prompt + question + history (<= 25% of the input budget) + retrieved context (the rest, with a protected minimum). `MAX_OUTPUT_TOKENS` is reserved separately and `MAX_CONTEXT_TOKENS + MAX_OUTPUT_TOKENS <= MODEL_CONTEXT_WINDOW` is validated at startup. History = last `MAX_HISTORY_MESSAGES` messages, then oldest dropped until it fits, old long messages truncated, an unanswered user message dropped, never starting with an assistant message. The full history stays in the database; only the window is sent.
+
+**Follow-ups** (`rag/query_rewriter.py`): a standalone question is left alone (no LLM call). A follow-up ("What if I cancel it just before departure?") is rewritten by the LLM into a standalone search query, accepted only if it is one line, bounded, and adds no new numbers or unsupported content words; otherwise the previous user question is concatenated with the new one. The rewrite is used for retrieval only; the answer is generated from the user's own words plus history. The router also receives the previous turn's intent, so a keyword-free follow-up still counts as railway.
+
+**Turn orchestration** (`services/chat_service.py`): route -> rewrite -> retrieve -> generate -> persist, emitting events (`start`, `token`, `sources`, `done`, `error`) that Phase 8 turns into SSE. The user's message is saved once accepted; the assistant message only after a complete successful generation, so an outage or interrupted stream leaves no partial reply.

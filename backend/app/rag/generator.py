@@ -18,7 +18,7 @@ from typing import AsyncIterator
 
 from app.agents import response_handlers as R
 from app.core.exceptions import ProviderUnavailableError
-from app.memory.token_manager import estimate_tokens
+from app.memory.token_manager import estimate_tokens, plan_budget, trim_history
 from app.providers.base import (
     AllProvidersFailedError, ChatMessage, LLMProvider, ProviderStreamInterrupted,
 )
@@ -105,10 +105,12 @@ def strip_invalid_markers(text: str, invalid: list[str]) -> str:
 
 
 class Generator:
-    def __init__(self, provider: LLMProvider, max_output_tokens: int = 1024, max_context_tokens: int = 6000) -> None:
+    def __init__(self, provider: LLMProvider, max_output_tokens: int = 1024, max_context_tokens: int = 6000,
+                 max_history_messages: int = 10) -> None:
         self.provider = provider
         self.max_output_tokens = max_output_tokens
         self.max_context_tokens = max_context_tokens
+        self.max_history_messages = max_history_messages
 
     # ------------------------------------------------------------------ preparation
     def _abstention(self, reason: str, retrieval: RetrievalResult | None = None) -> GeneratedAnswer:
@@ -120,11 +122,11 @@ class Generator:
     ) -> tuple[list[ChatMessage], BuiltContext] | GeneratedAnswer:
         if not retrieval.sufficient or not retrieval.chunks:
             return self._abstention(f"retrieval: {retrieval.reason}")
-        history = history or []
-        fixed = estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(question) + sum(
-            estimate_tokens(m.content) for m in history) + 100
-        budget = max(self.max_context_tokens - fixed, 300)
-        ctx = build_context(retrieval.chunks, budget)
+        plan = plan_budget(self.max_context_tokens, self.max_output_tokens,
+                           estimate_tokens(SYSTEM_PROMPT), estimate_tokens(question))
+        history = trim_history(history or [], self.max_history_messages, plan.history_tokens)
+        # Unused history budget is not given to context: the plan already guarantees the minimum.
+        ctx = build_context(retrieval.chunks, max(plan.context_tokens, 300))
         user = f"{ctx.text}\n\nQuestion: {question.strip()}"
         return history + [ChatMessage("user", user)], ctx
 
