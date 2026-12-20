@@ -11,7 +11,9 @@ from pathlib import Path
 from app.rag.chunker import chunk_document
 from app.rag.document_loader import (
     load_manifest,
+    load_ocr_sidecar,
     load_pdf,
+    parse_page_spec,
     load_text_source,
     meta_from_dict,
 )
@@ -58,7 +60,9 @@ def discover_documents(raw_dir: Path, manifest_path: Path, report: IngestionRepo
             meta = meta_from_dict(entry)
             if not path.is_file():
                 raise FileNotFoundError(f"file not found: {rel}")
-            docs.append(load_pdf(path, meta))
+            docs.append(
+                load_pdf(path, meta, parse_page_spec(entry.get("pages")), load_ocr_sidecar(path))
+            )
         except Exception as exc:  # report and continue with other documents
             report.failed.append({"file": rel or "<manifest entry>", "reason": str(exc)})
 

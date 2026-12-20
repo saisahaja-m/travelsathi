@@ -1,1 +1,75 @@
-{"documents": []}
+{
+  "documents": [
+    {
+      "file": "refunds/irctc_refund_cancellation_rules.pdf",
+      "doc_id": "irctc-refund-cancellation-rules",
+      "title": "Refund Rules and TDR Filing w.e.f. 12-NOVEMBER-2015",
+      "category": "refunds",
+      "organization": "IRCTC",
+      "url": "not provided",
+      "effective_date": "2015-11-12",
+      "version": "Authority cited in text: Railway Board letter No. TCII/2003/2015/Refund Policy/1 dated 06-Nov-2015; Gazette notification dated 04-Nov-2015. No revision date shown in the document.",
+      "status": "uncertain"
+    },
+    {
+      "file": "refunds/commercial_circular_65_2015_refund_rules.pdf",
+      "doc_id": "rb-cc-65-2015-refund-rules",
+      "title": "Commercial Circular No. 65 of 2015: Gazette notification on amendments in certain provisions of Refund Rules (Comprehensive Refund Rule), incl. G.S.R. 836(E)",
+      "category": "refunds",
+      "organization": "Ministry of Railways (Railway Board)",
+      "url": "not provided",
+      "publication_date": "2015-11-06",
+      "version": "Commercial Circular 65 of 2015; letter No. TCII/2003/2015/Refund Policy/1; Gazette notification dated 4 November 2015 (scanned, OCR)",
+      "status": "uncertain"
+    },
+    {
+      "file": "refunds/irctc_rsp_refund_process.pdf",
+      "doc_id": "irctc-rsp-refund-process",
+      "title": "Process to get refund through IRCTC RSPs (Retail Service Provider)",
+      "category": "refunds",
+      "organization": "IRCTC (as named in the text; the document has no letterhead)",
+      "url": "not provided",
+      "status": "uncertain"
+    },
+    {
+      "file": "passenger_rights/citizen_charter_2025_26_commercial_pp503_506.pdf",
+      "doc_id": "ir-citizen-charter-2025-26-pp503-506",
+      "title": "Citizens' Charter on Passenger Services of Indian Railways, 2025-26 (extract, printed pages 503-506)",
+      "category": "passenger_rights",
+      "organization": "Indian Railways",
+      "url": "not provided",
+      "version": "Title read from the page header image. Source file: 'Final Commercial pages 2025-26 (478-571)'; extract only; text recovered by OCR (tables are drawn as shapes).",
+      "status": "uncertain"
+    },
+    {
+      "file": "amenities/passenger_amenities_2025_26_pp499_500.pdf",
+      "doc_id": "ir-passenger-amenities-2025-26-pp499-500",
+      "title": "Passenger Amenities, Commercial section 2025-26 (extract, printed pages 499-500)",
+      "category": "amenities",
+      "organization": "Indian Railways",
+      "url": "not provided",
+      "version": "Source file: 'Final Commercial pages 2025-26 (478-571)'; extract only (same booklet as the Citizens' Charter extract); text partly recovered by OCR.",
+      "status": "uncertain"
+    },
+    {
+      "file": "travel_rules/railways_act_1989.pdf",
+      "doc_id": "railways-act-1989",
+      "title": "The Railways Act, 1989 (Act No. 24 of 1989)",
+      "category": "travel_rules",
+      "organization": "Government of India (India Code)",
+      "url": "not provided",
+      "version": "As on 12 August 2025",
+      "status": "uncertain"
+    },
+    {
+      "file": "reservation/indianrailways_web_print.pdf",
+      "doc_id": "ir-website-print-eticket-pnr-retiring-room",
+      "title": "Indian Railways website content (printed web page): E-ticketing, PNR status, Retiring rooms and E-catering",
+      "category": "reservation",
+      "organization": "Indian Railways (website)",
+      "url": "not provided",
+      "pages": "7,12-13",
+      "status": "uncertain"
+    }
+  ]
+}

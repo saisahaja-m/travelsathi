@@ -285,3 +285,78 @@ def test_numbered_body_lines_at_page_edges_not_removed():
     pages = [Page(i, f"Page {i}", f"Clause {i} applies to all passengers.\nDetail line {i}.") for i in range(1, 6)]
     out, removed = remove_repeated_lines(pages)
     assert removed == [] and all(f"Clause {p.number}" in p.text for p in out)
+
+
+# ------------------------------------------------------------ page ranges, OCR sidecar, language
+from app.rag.document_loader import load_ocr_sidecar, non_latin_ratio, parse_page_spec
+
+
+def test_parse_page_spec():
+    assert parse_page_spec("7,12-13") == {7, 12, 13}
+    assert parse_page_spec(None) is None and parse_page_spec("") is None
+
+
+def test_include_pages_keeps_real_page_numbers(tmp_path):
+    p = tmp_path / "a.pdf"
+    make_pdf(p, [f"Page body number {i} with enough text to count. " * 3 for i in range(1, 6)])
+    doc = load_pdf(p, DocumentMeta(**META), include_pages={2, 4})
+    assert [pg.number for pg in doc.pages] == [2, 4]
+
+
+def test_ocr_sidecar_used_for_scanned_pages_and_low_confidence_dropped(tmp_path):
+    p = tmp_path / "scan.pdf"
+    make_pdf(p, ["", "", ""])
+    ocr = {
+        1: {"page": 1, "text": "Scanned refund rule text that is long enough to keep.", "mean_confidence": 91},
+        2: {"page": 2, "text": "garbage garbage garbage garbage garbage garbage", "mean_confidence": 35},
+        3: {"page": 3, "text": "Another scanned page with sufficient legible text here.", "mean_confidence": 88},
+    }
+    doc = load_pdf(p, DocumentMeta(**META), ocr_pages=ocr)
+    assert [pg.number for pg in doc.pages] == [1, 3] and not doc.needs_ocr
+    assert any("page 2: skipped, OCR confidence" in w for w in doc.warnings)
+    assert any("verify numbers" in w for w in doc.warnings)
+
+
+def test_non_english_pages_skipped():
+    assert non_latin_ratio("यह एक परीक्षण वाक्य है") > 0.9 and non_latin_ratio("plain english") == 0
+    from app.rag.document_loader import load_pdf as lp  # noqa: F401
+    ocr_text = {1: {"page": 1, "text": "यह रेल नियमों का हिंदी संस्करण है और इसमें बहुत सा पाठ है", "mean_confidence": 90}}
+    import tempfile, pathlib
+    with tempfile.TemporaryDirectory() as d:
+        pdf = pathlib.Path(d) / "h.pdf"
+        make_pdf(pdf, [""])
+        doc = lp(pdf, DocumentMeta(**META), ocr_pages=ocr_text)
+        assert doc.pages == [] and doc.needs_ocr
+        assert any("non-English" in w for w in doc.warnings)
+
+
+def test_sidecar_discovery_and_manifest_pages_end_to_end(tmp_path):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    pdf = raw / "m.pdf"
+    make_pdf(pdf, ["Included page two text. " * 6, "Excluded page text. " * 6, "Included page three. " * 6])
+    (tmp_path / "manifest.json").write_text(json.dumps({"documents": [{**META, "file": "m.pdf", "pages": "1,3"}]}))
+    rep = build_index(tmp_path, HashEmbedder(), 300, 50)
+    store = FaissStore.load(tmp_path / "index")
+    assert {c.page for c in store.chunks} == {1, 3}
+    (raw / "m.pdf.ocr.json").write_text(json.dumps({"pages": [{"page": 1, "text": "x", "mean_confidence": 99}]}))
+    assert load_ocr_sidecar(pdf)[1]["mean_confidence"] == 99
+
+
+def test_ocr_preferred_when_text_layer_is_a_fragment(tmp_path):
+    p = tmp_path / "frag.pdf"
+    make_pdf(p, ["Short fragment only here now. And a bit more text to pass the minimum."])
+    full = "Full table content recovered by OCR. " * 12
+    doc = load_pdf(p, DocumentMeta(**META), ocr_pages={1: {"page": 1, "text": full, "mean_confidence": 90}})
+    assert doc.pages[0].text == full
+    # Equal-length OCR must NOT replace a good text layer
+    doc2 = load_pdf(p, DocumentMeta(**META),
+                    ocr_pages={1: {"page": 1, "text": "Short fragment only here now.", "mean_confidence": 99}})
+    assert "Short fragment only here now. And a bit more" in doc2.pages[0].text
+
+
+def test_non_english_header_lines_stripped_but_english_kept():
+    from app.rag.text_cleaner import strip_non_english_lines
+    text = "[भाग 1-खण्ड 3(i)] भारत का राजपत्र: असाधारण\nNo refund shall be granted after four hours.\nRs. 60"
+    out = strip_non_english_lines(text)
+    assert "भारत" not in out and "four hours" in out and "Rs. 60" in out

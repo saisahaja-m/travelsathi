@@ -81,6 +81,22 @@ def remove_repeated_lines(pages: list[Page], edge_lines: int = 2) -> tuple[list[
     return out, sorted(removed)
 
 
+def strip_non_english_lines(text: str) -> str:
+    """The knowledge base is English-only: drop lines written mostly in another script
+    (e.g. a Hindi running header on an English page). Lines with <3 letters are kept."""
+    from app.rag.document_loader import non_latin_ratio
+
+    keep = []
+    for line in text.splitlines():
+        letters = sum(c.isalpha() for c in line)
+        if letters >= 3 and non_latin_ratio(line) > 0.5:
+            continue
+        keep.append(line)
+    return "\n".join(keep)
+
+
 def clean_pages(pages: list[Page]) -> tuple[list[Page], list[str]]:
     pages, removed = remove_repeated_lines(pages)
-    return [Page(p.number, p.label, normalize_text(p.text)) for p in pages], removed
+    return [
+        Page(p.number, p.label, normalize_text(strip_non_english_lines(p.text))) for p in pages
+    ], removed

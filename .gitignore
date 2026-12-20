@@ -9,3 +9,8 @@ venv/
 .DS_Store
 # Raw source PDFs are tracked deliberately only if license permits; processed artefacts are rebuilt
 backend/data/processed/
+
+# Stand-in/dev index is never committed; build the real one with MiniLM (python -m scripts.build_index)
+backend/data/index/*
+!backend/data/index/.gitkeep
+backend/data/raw/**/*.tmp

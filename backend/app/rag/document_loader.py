@@ -28,20 +28,83 @@ class SourceFormatError(ValueError):
 
 
 # ---------------------------------------------------------------- PDFs
-def load_pdf(path: Path, meta: DocumentMeta) -> LoadedDocument:
+MIN_OCR_CONFIDENCE = 60.0  # OCR pages below this are dropped (and reported), never indexed
+OCR_GAIN_RATIO = 1.5  # prefer OCR text if it is this many times longer than the text layer
+MAX_NON_LATIN_RATIO = 0.3  # pages mostly in another script (e.g. Hindi) are skipped: KB is English
+
+
+def parse_page_spec(spec: str | None) -> set[int] | None:
+    """'7,12-13' -> {7, 12, 13}. None/'' means all pages."""
+    if not spec or not str(spec).strip():
+        return None
+    out: set[int] = set()
+    for part in str(spec).split(","):
+        part = part.strip()
+        if "-" in part:
+            a, b = part.split("-", 1)
+            out.update(range(int(a), int(b) + 1))
+        elif part:
+            out.add(int(part))
+    return out
+
+
+def non_latin_ratio(text: str) -> float:
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return 0.0
+    return sum(1 for c in letters if ord(c) > 0x024F) / len(letters)
+
+
+def load_pdf(
+    path: Path,
+    meta: DocumentMeta,
+    include_pages: set[int] | None = None,
+    ocr_pages: dict[int, dict] | None = None,
+) -> LoadedDocument:
+    """Extract text per page. Pages with no text layer use OCR sidecar text when provided.
+
+    Real PDF page numbers are always kept so citations match the file.
+    """
     pages: list[Page] = []
     warnings: list[str] = []
     with pymupdf.open(path) as pdf:
         for i, page in enumerate(pdf, start=1):
+            if include_pages is not None and i not in include_pages:
+                continue
             text = page.get_text("text") or ""
+            o = ocr_pages.get(i) if ocr_pages else None
+            # Use OCR when the text layer is empty, or when OCR recovered clearly more text
+            # (pages whose text is drawn as vector shapes expose only a fragment).
+            if o and (
+                len(text.strip()) < MIN_CHARS_PER_PAGE
+                or len(o.get("text", "").strip()) > OCR_GAIN_RATIO * len(text.strip())
+            ):
+                if o.get("mean_confidence", 0) < MIN_OCR_CONFIDENCE:
+                    if len(text.strip()) < MIN_CHARS_PER_PAGE:
+                        warnings.append(f"page {i}: skipped, OCR confidence {o.get('mean_confidence')} too low")
+                        continue
+                else:
+                    text = o.get("text", "")
+                    warnings.append(f"page {i}: text from OCR (confidence {o.get('mean_confidence')}); verify numbers")
             if not text.strip():
                 warnings.append(f"page {i}: no extractable text")
+            elif non_latin_ratio(text) > MAX_NON_LATIN_RATIO:
+                warnings.append(f"page {i}: skipped, mostly non-English script")
+                continue
             pages.append(Page(number=i, label=f"Page {i}", text=text))
     total = sum(len(p.text.strip()) for p in pages)
-    needs_ocr = bool(pages) and (total / len(pages)) < MIN_CHARS_PER_PAGE
+    needs_ocr = (not pages) or (total / len(pages)) < MIN_CHARS_PER_PAGE
     return LoadedDocument(
         meta=meta, pages=pages, source_file=str(path), needs_ocr=needs_ocr, warnings=warnings
     )
+
+
+def load_ocr_sidecar(pdf_path: Path) -> dict[int, dict] | None:
+    side = pdf_path.with_suffix(pdf_path.suffix + ".ocr.json")
+    if not side.exists():
+        return None
+    data = json.loads(side.read_text(encoding="utf-8"))
+    return {int(p["page"]): p for p in data.get("pages", [])}
 
 
 def load_manifest(path: Path) -> list[dict]:
