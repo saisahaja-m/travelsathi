@@ -9,7 +9,9 @@ from typing import AsyncIterator
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import StreamingResponse
 
-from app.api.schemas import ChatRequest, ConversationOut, CreateConversationRequest, MessageOut
+from app.api.schemas import (
+    ChatRequest, ConversationOut, CreateConversationRequest, MessageOut, ProfileOut, ProfileRequest,
+)
 from app.api.sse import PING, SSE_HEADERS, format_sse
 from app.auth import AuthUser, get_current_user
 from app.services.container import Services, build_services
@@ -37,6 +39,14 @@ def _conv(c) -> ConversationOut:
 
 def _msg(m) -> MessageOut:
     return MessageOut(id=m.id, role=m.role, content=m.content, created_at=m.created_at, metadata=m.metadata)
+
+
+@router.post("/auth/profile", response_model=ProfileOut)
+async def upsert_profile(body: ProfileRequest, user: AuthUser = Depends(get_current_user),
+                         svc: Services = Depends(get_services)):
+    """Create the caller's profile row on first login (idempotent). The id is the verified token subject."""
+    rec = await svc.repository_for(user.token).upsert_profile(user.user_id, body.display_name)
+    return ProfileOut(id=rec.id, display_name=rec.display_name, email=user.email, created_at=rec.created_at)
 
 
 @router.get("/conversations", response_model=list[ConversationOut])

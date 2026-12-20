@@ -14,6 +14,14 @@ from app.services.container import Services
 logger = logging.getLogger(__name__)
 
 
+def _default_verifier(settings: Settings) -> TokenVerifier:
+    """Real Supabase JWT verification when configured; otherwise fail closed (never an open door)."""
+    if settings.supabase_url:
+        from app.auth_supabase import SupabaseJWTVerifier
+        return SupabaseJWTVerifier(settings)
+    return FailClosedVerifier()
+
+
 def create_app(settings: Settings | None = None, *, services: Services | None = None,
                verifier: TokenVerifier | None = None) -> FastAPI:
     settings = settings or get_settings()
@@ -27,7 +35,7 @@ def create_app(settings: Settings | None = None, *, services: Services | None = 
 
     app.state.settings = settings
     app.state.services = services  # None => built lazily on first API call (index + LLM load)
-    app.state.verifier = verifier or FailClosedVerifier()  # Phase 9 installs the real JWT verifier
+    app.state.verifier = verifier or _default_verifier(settings)
 
     origins = settings.allowed_origins
     if origins:

@@ -121,6 +121,16 @@ class InMemoryRepository:
 
 
 # ====================================================================== Supabase / PostgREST
+
+    async def upsert_profile(self, user_id: str, display_name: str | None) -> "ProfileRecord":
+        profiles = self.__dict__.setdefault("_profiles", {})
+        old = profiles.get(user_id)
+        rec = ProfileRecord(user_id, display_name if display_name is not None else (old.display_name if old else None),
+                            old.created_at if old else datetime.now(timezone.utc).isoformat())
+        profiles[user_id] = rec
+        return rec
+
+
 class SupabaseRepository:
     def __init__(self, base_url: str, anon_key: str, user_jwt: str,
                  client: httpx.AsyncClient | None = None, timeout_s: float = 10.0) -> None:
@@ -204,3 +214,20 @@ class SupabaseRepository:
             "id": f"eq.{valid_uuid(conversation_id)}", "user_id": f"eq.{valid_uuid(user_id)}"})
         if not rows:
             raise NotFoundError("Conversation not found.")
+
+    async def upsert_profile(self, user_id: str, display_name: str | None) -> "ProfileRecord":
+        body: dict[str, Any] = {"id": valid_uuid(user_id)}
+        if display_name is not None:  # omitted => existing name is kept on conflict
+            body["display_name"] = display_name
+        rows = await self._request("POST", "profiles", params={"on_conflict": "id"}, json=body,
+                                   prefer="resolution=merge-duplicates,return=representation")
+        r = rows[0]
+        return ProfileRecord(r["id"], r.get("display_name"), r["created_at"])
+
+
+# ------------------------------------------------------------------ profiles
+@dataclass
+class ProfileRecord:
+    id: str
+    display_name: str | None
+    created_at: str

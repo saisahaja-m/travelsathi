@@ -151,3 +151,13 @@ Known limits (to be measured in Phase 11): thresholds are placeholders; with the
 **Disconnects:** if the client leaves, the generator is cancelled and closed; since the assistant message is saved only after a complete answer, nothing partial is stored.
 
 **Lazy loading:** the index, embedder and LLM load on the first API call (in a thread, under a lock) and a missing index gives a 503 telling the operator to run the build script. In production, if Supabase is not configured the API refuses instead of silently using in-memory storage.
+
+## 12. Phase 9 notes (auth, RLS, migrations)
+
+**Database** (`supabase/migrations/20261220000001_init.sql`, applied to the free-tier project in ap-south-1): `profiles`, `conversations`, `messages`, indexes on (user, updated_at) and (conversation, created_at), a `security definer` trigger with a fixed `search_path` that bumps `conversations.updated_at` from the database clock, and RLS on every table. Policies use `(select auth.uid())` so it is evaluated once per statement. A message insert must reference a conversation owned by the same user; messages have no update policy (immutable history); `role` and length limits are CHECK constraints. Only plain Postgres features are used.
+
+**Verified against the real database** (`supabase/tests/rls_check.sql`, rolled back after running): user B sees 0 of A's rows and cannot update, delete or write into A's conversation; spoofed `user_id` inserts are refused; an anonymous visitor sees nothing; deleting a conversation cascades to its messages; the trigger fires. The Supabase security advisor reported no issues.
+
+**JWT verification** (`app/auth_supabase.py`): HS256 tokens are checked only against `SUPABASE_JWT_SECRET`; ES256/RS256/EdDSA only against the project's JWKS (by `kid`); everything else, including `alg: none`, is rejected, so a token cannot choose its own verification method. `exp`, `sub` (UUID), `aud=authenticated` and `iss=<SUPABASE_URL>/auth/v1` are required. The public anon key is a JWT too, but has no `sub` and role `anon`, so it is refused as a user credential. If `SUPABASE_URL` is unset the server fails closed.
+
+**What could not be tested here:** a live login. The build sandbox cannot reach `*.supabase.co`, so the verifier is tested with locally generated HS256/ES256 keys and a fake JWKS client, and RLS was tested by SQL impersonation. The first real sign-in happens after deployment.

@@ -30,3 +30,14 @@ class MessageOut(BaseModel):
     content: str
     created_at: datetime | str
     metadata: dict[str, Any] = {}
+
+
+class ProfileRequest(_Strict):
+    display_name: str | None = Field(None, min_length=1, max_length=80)
+
+
+class ProfileOut(BaseModel):
+    id: str
+    display_name: str | None
+    email: str | None = None
+    created_at: datetime | str
