@@ -16,3 +16,7 @@ backend/data/index/*
 backend/data/raw/**/*.tmp
 
 frontend/.streamlit/secrets.toml
+
+backend/data/eval/report.json
+backend/data/eval/report.md
+backend/data/eval/answers.jsonl
