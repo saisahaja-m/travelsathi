@@ -31,7 +31,7 @@ Vectors are L2-normalised so inner product equals cosine. I'd move to HNSW or IV
 
 **How do you stop hallucination?** Four layers: (1) a relevance gate that skips the LLM when evidence is weak; (2) a prompt that allows only the supplied
 sources and requires citations or a fixed refusal token; (3) citations shown to users come from stored chunk metadata, never from model text, and invalid
-markers are stripped and logged; (4) evaluation that measures false answers on questions I proved are not in the documents. None of this makes it impossible,
+markers are reported (and removed from non-streamed text); (4) evaluation that measures false answers on questions I proved are not in the documents. None of this makes it impossible,
 and I measure rather than claim it.
 
 **Prompt injection?** Retrieved text and user text are wrapped in delimited, explicitly untrusted blocks; forged `[S#]` markers and closing tags in
