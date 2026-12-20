@@ -1,0 +1,69 @@
+# TravelSathi — Architecture and Implementation Plan (Phase 1)
+
+Status: **plan only, no application code written yet.**
+
+## 1. Request flow
+
+```
+Streamlit (or other UI)  --HTTP/SSE-->  FastAPI
+                                          |
+        JWT verify (Supabase) -> intent router
+                                          |
+      greeting / out-of-domain  -> hardcoded reply (no embeddings, no FAISS, no LLM)
+      railway question -> history window -> query rewrite -> embed -> FAISS + BM25
+                          -> hybrid fuse -> rerank -> threshold check
+                              |-- below threshold -> abstention reply (no LLM answer)
+                              '-- above -> context builder -> LLM (Gemini/Groq) -> SSE tokens
+                                          -> sources event -> persist message -> done event
+```
+
+Conversation memory (Supabase) and knowledge retrieval (FAISS) are separate stores and separate code paths.
+
+## 2. Key design decisions
+
+| Decision | Choice | Reason (interview answer) |
+|---|---|---|
+| Vector store | FAISS `IndexFlatIP` over L2-normalised vectors | Corpus is small (a few thousand chunks), exact search is fast, inner product on normalised vectors = cosine similarity, so thresholds are interpretable. No ANN approximation error. |
+| Embeddings | `all-MiniLM-L6-v2` (384-d), configurable | Free, local, small. Index stores model name + dimension; loading refuses a mismatch. |
+| Hybrid | BM25 (`rank_bm25`) + FAISS, fused with Reciprocal Rank Fusion (weighted option) | RRF avoids comparing incompatible score scales. Keyword search helps with exact terms such as "Tatkal", "TDR", "RAC". |
+| Reranker | Start with a lightweight local cross-encoder (`ms-marco-MiniLM-L-6-v2`) behind an interface, with a no-op fallback | Free, swappable, evaluated on the test set before enabling. |
+| Relevance gate | Threshold on top reranked/cosine score, calibrated on the eval set | Prevents the LLM from seeing weak context, which is the main hallucination cause. |
+| Router | Deterministic greeting regex first, then LLM tool-calling with a closed enum of 4 tools, args validated by Pydantic | Saves quota, no arbitrary function execution. Router can never produce a railway answer. Uncertain result falls back to the RAG path, where the relevance gate still protects. |
+| Provider layer | `LLMProvider` ABC with `generate`, `stream`, `call_tool`; Gemini and Groq implementations; factory + fallback chain | Env-configured; fallback only between the two configured providers, bounded retries with exponential backoff. |
+| Auth | Supabase Auth issues JWTs; FastAPI verifies signature and claims (JWKS for asymmetric keys, or the JWT secret for HS256 projects); `user_id` always comes from the token | Never trusts the request body. |
+| DB access | Backend uses the user's JWT against PostgREST so RLS applies; service-role key is used only for narrow server tasks and is never sent to the frontend | Defence in depth: backend checks plus RLS. |
+| Memory | Last N messages (default 10) trimmed to a token budget; separate budgets for system, history, context and output | Never sends unbounded history. |
+| Streaming | SSE events: `token`, `sources`, `error`, `done`; assistant message persisted after successful completion | Evaluation is offline and never blocks the stream. |
+| Evaluation | Offline script with labelled JSON dataset: P@K, R@K, MRR, doc-hit accuracy, citation validity, abstention correctness; no paid API by default | Deterministic and reproducible. |
+
+## 3. Knowledge base policy
+
+- Sources are only the official sites listed in the brief. Every document gets a manifest entry (id, title, category, organisation, URL, publication date, effective date, verification date, circular/version, status).
+- Status values: `current_verified`, `historical`, `uncertain`. The generator is told each source's status/date and must disclose them.
+- Titles, URLs and dates are recorded only after the document is actually opened. Nothing is filled from memory.
+- Scanned PDFs are detected (near-empty text layer) and reported as needing OCR rather than silently skipped.
+
+## 4. Deployment constraints
+
+- **Vercel does not run a Streamlit server.** Options: (a) keep Streamlit and host it on Streamlit Community Cloud (free) or a Render/Hugging Face Space; (b) build a Next.js frontend for Vercel. Option (b) is the better fit for the Vercel requirement and for SSE streaming, but it is a stack change, so **I need your approval** before doing it. Recommendation: build Streamlit first (Phase 10) and decide then.
+- **Render free tier**: filesystem is ephemeral, the service sleeps after inactivity (cold start tens of seconds), and RAM is limited (512 MB). `torch` + sentence-transformers is heavy. Plan: commit the *built* FAISS index and metadata (non-sensitive, small) to the repo, and lazy-load the embedding model; keep `build_index` as the rebuild path. If memory is too tight, document it as a blocker and consider a smaller runtime (e.g. ONNX/CPU-only torch).
+- Free-tier quotas for Gemini/Groq and available model names change; model names go in env vars and are checked against the provider's model list at setup time.
+
+## 5. Phases
+
+1. Plan and inspection (this document).
+2. Backend foundation: config, logging, exceptions, `/health`, tests.
+3. Knowledge base and ingestion, `python -m scripts.build_index`.
+4. Intent router and tool calling.
+5. Retrieval (vector, BM25, hybrid, rerank, threshold).
+6. LLM providers, fallback, grounded generation, citations.
+7. Memory and Supabase persistence.
+8. SSE streaming.
+9. Auth, migrations, RLS, cross-user tests.
+10. Frontend.
+11. Evaluation and report.
+12. GitHub push.
+13. Deployment.
+14. Interview preparation.
+
+Each phase ends with a summary, files changed, and real test output.
