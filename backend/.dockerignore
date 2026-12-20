@@ -1,0 +1,9 @@
+tests/
+data/index/
+data/eval/report.*
+data/eval/answers.jsonl
+data/excluded/
+**/__pycache__/
+.pytest_cache/
+.env
+.env.*

@@ -225,3 +225,52 @@ def test_heartbeat_ping_is_emitted_during_a_slow_generation(monkeypatch):
     c, _ = make_client(Slow(tool_call=ToolCall("handle_railway_question", {"topic": "refunds"})))
     r = chat(c, "What is the cancellation charge for a confirmed ticket?")
     assert ": ping" in r.text and parse_sse(r.text)[-1][0] == "done"
+
+
+def test_production_preloads_services_in_background_without_blocking_startup(monkeypatch):
+    import threading
+    import time as _t
+    import app.services.container as container
+    gate, called = threading.Event(), []
+
+    def slow_build(settings):
+        called.append(1)
+        gate.wait(5)
+        return assemble(settings, make_retriever(), ScriptedLLM())
+    monkeypatch.setattr(container, "build_services", slow_build)
+    settings = Settings(_env_file=None, environment="production")
+    t0 = _t.monotonic()
+    app = create_app(settings, verifier=FakeVerifier())
+    assert _t.monotonic() - t0 < 1.0                       # startup did not wait for the build
+    assert TestClient(app).get("/health").status_code == 200   # health answers while the model "loads"
+    gate.set()
+    for _ in range(50):
+        if app.state.services is not None:
+            break
+        _t.sleep(0.05)
+    assert app.state.services is not None and called == [1]
+
+
+def test_failed_preload_does_not_crash_and_is_retried_on_first_request(monkeypatch):
+    import time as _t
+    import app.services.container as container
+    attempts = []
+
+    def flaky(settings):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise container.ServiceUnavailableError("index missing")
+        return assemble(settings, make_retriever(), ScriptedLLM())
+    monkeypatch.setattr(container, "build_services", flaky)
+    import app.api.routes as routes
+    monkeypatch.setattr(routes, "build_services", flaky)
+    settings = Settings(_env_file=None, environment="production")
+    app = create_app(settings, verifier=FakeVerifier())
+    _t.sleep(0.3)
+    assert app.state.services is None and attempts == [1]
+    c = TestClient(app)
+    assert c.get("/health").status_code == 200
+    r = c.get("/api/conversations", headers=H1)                # first request retries the build
+    assert attempts == [1, 1] and app.state.services is not None
+    # the retry worked; the 503 now is the (intended) refusal to run production without a database
+    assert r.status_code == 503 and "Database is not configured" in r.json()["error"]["message"]

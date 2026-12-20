@@ -1,4 +1,5 @@
 import logging
+import threading
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,6 +21,18 @@ def _default_verifier(settings: Settings) -> TokenVerifier:
         from app.auth_supabase import SupabaseJWTVerifier
         return SupabaseJWTVerifier(settings)
     return FailClosedVerifier()
+
+
+def _preload(app: FastAPI) -> None:
+    from app.api.routes import _build_lock
+    from app.services.container import build_services
+    try:
+        with _build_lock:
+            if app.state.services is None:
+                app.state.services = build_services(app.state.settings)
+        logger.info("Services preloaded")
+    except Exception as exc:  # noqa: BLE001 - never take the server down because warm-up failed
+        logger.error("Preload failed (%s); will retry on first request", getattr(exc, "message", type(exc).__name__))
 
 
 def create_app(settings: Settings | None = None, *, services: Services | None = None,
@@ -51,6 +64,12 @@ def create_app(settings: Settings | None = None, *, services: Services | None = 
     register_exception_handlers(app)
     app.include_router(health.router)
     app.include_router(routes.router)
+
+    if settings.environment == "production" and services is None:
+        # Load the model and index in the background so the first user does not wait for it, while /health
+        # still answers immediately (Render needs that to mark the deploy healthy). Failures are logged and
+        # retried lazily on the first API call, which returns a clear 503 instead of crashing the server.
+        threading.Thread(target=_preload, args=(app,), name="preload-services", daemon=True).start()
 
     logger.info("%s started (env=%s)", settings.app_name, settings.environment)
     return app
