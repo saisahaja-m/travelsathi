@@ -29,3 +29,8 @@ TOO_LONG = "That message is too long for me to process. Please shorten it and as
 
 GREETINGS = {"hello": GREETING_HELLO, "thanks": GREETING_THANKS, "goodbye": GREETING_BYE}
 UNSUPPORTED = {"live_data": UNSUPPORTED_LIVE_DATA, "outside_knowledge_base": UNSUPPORTED_NOT_IN_KB, "other": UNSUPPORTED_NOT_IN_KB}
+
+TEMP_UNAVAILABLE = (
+    "TravelSathi can't generate answers right now because the AI service is busy or its free quota "
+    "is used up. Please try again in a few minutes."
+)

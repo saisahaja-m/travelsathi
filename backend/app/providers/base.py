@@ -17,6 +17,34 @@ class ProviderError(Exception):
 class ProviderRateLimitError(ProviderError):
     """Quota/rate limit hit; callers may retry later or fall back to another provider."""
 
+    def __init__(self, message: str = "rate limited", retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class ProviderTransientError(ProviderError):
+    """Temporary failure (5xx, timeout, connection). Safe to retry with backoff."""
+
+
+class ProviderAuthError(ProviderError):
+    """Missing/invalid credentials or no permission. Never retried."""
+
+
+class ProviderStreamInterrupted(ProviderError):
+    """A stream failed AFTER tokens were already emitted; it cannot be transparently retried."""
+
+
+class AllProvidersFailedError(ProviderError):
+    """Every configured provider failed; `causes` lists (provider, error) pairs for logging."""
+
+    def __init__(self, causes: list[tuple[str, Exception]]) -> None:
+        super().__init__("all LLM providers failed: " + "; ".join(f"{n}: {type(e).__name__}" for n, e in causes))
+        self.causes = causes
+
+
+class LLMConfigError(Exception):
+    """LLM settings are incomplete (e.g. no model configured)."""
+
 
 @dataclass(frozen=True)
 class ChatMessage:
@@ -50,6 +78,7 @@ class ToolCall:
 
 class LLMProvider(ABC):
     name: str
+    model: str = ""
 
     @abstractmethod
     async def generate(self, system: str, messages: list[ChatMessage], max_tokens: int) -> str: ...

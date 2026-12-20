@@ -27,7 +27,11 @@ class Settings(BaseSettings):
 
     # --- LLM providers ---
     llm_provider: Literal["gemini", "groq"] = "gemini"
-    llm_model: str = ""
+    llm_model: str = ""  # required: model names change, so there is deliberately no default
+    llm_fallback_model: str = ""  # model for the secondary provider (the other one), optional
+    llm_timeout_s: float = Field(30.0, gt=0)
+    llm_max_retries: int = Field(2, ge=0, le=5)
+    llm_temperature: float = Field(0.1, ge=0.0, le=1.0)
     gemini_api_key: SecretStr = SecretStr("")
     groq_api_key: SecretStr = SecretStr("")
 

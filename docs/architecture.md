@@ -109,3 +109,16 @@ Pipeline in `rag/retriever.py`:
 - **Citations** are built only from stored chunk metadata (`rag/citations.py`).
 
 Known limits (to be measured in Phase 11): thresholds are placeholders; with the stand-in embedder, questions that share vocabulary with the corpus but are not answered by it (e.g. "Tatkal booking timings", "pet dog on a train") can pass the gate. The generator's "say it is unavailable" rule is the second line of defence.
+
+## 9. Phase 6 notes (LLM providers and grounded generation)
+
+**Providers** (`providers/`): one `LLMProvider` interface (`generate`, `stream`, `select_tool`) with Gemini (google-genai) and Groq adapters. SDK errors are mapped to our own: rate limit (429), transient (5xx/timeout/connection), auth, other. `FallbackProvider` applies the retry policy in its docstring: bounded exponential backoff with jitter for transient errors, immediate failover on rate limits when a second provider exists, no retry for auth/bad-request errors, and streams can only fail over before the first token. Only the providers you configure are used (`LLM_PROVIDER`/`LLM_MODEL` plus optional `LLM_FALLBACK_MODEL` for the other provider).
+
+**No default model.** Model ids change and get retired (the Groq docs we checked disagree about the Llama 3.x deprecation date), so `LLM_MODEL` is required and `python -m scripts.list_models` lists the ids your key can actually use.
+
+**Generation** (`rag/context_builder.py`, `rag/generator.py`):
+1. Retrieval insufficient -> fixed abstention, **no LLM call**.
+2. Otherwise the chunks become sources `[S1]..[Sn]` with title, page/section, status and dates, inside `<retrieved_context>` (declared untrusted; forged markers/closing tags in document text are neutralised). Chunks are added best-first until the token budget is used.
+3. The model must cite with `[S#]` and reply `INSUFFICIENT_CONTEXT` if the context is not enough; that sentinel is replaced by the same fixed abstention text (also when it arrives split across stream chunks).
+4. Citations returned to the user are built from stored metadata, only for markers that map to a real source. Unknown markers are reported (`invalid_markers`) and removed from non-streamed text; an answer with no valid citation is flagged `uncited`.
+5. If all providers fail, the user gets a generic "temporarily unavailable" error (HTTP 503); provider error details stay in the logs.
