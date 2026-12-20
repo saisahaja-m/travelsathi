@@ -137,3 +137,17 @@ Known limits (to be measured in Phase 11): thresholds are placeholders; with the
 **Follow-ups** (`rag/query_rewriter.py`): a standalone question is left alone (no LLM call). A follow-up ("What if I cancel it just before departure?") is rewritten by the LLM into a standalone search query, accepted only if it is one line, bounded, and adds no new numbers or unsupported content words; otherwise the previous user question is concatenated with the new one. The rewrite is used for retrieval only; the answer is generated from the user's own words plus history. The router also receives the previous turn's intent, so a keyword-free follow-up still counts as railway.
 
 **Turn orchestration** (`services/chat_service.py`): route -> rewrite -> retrieve -> generate -> persist, emitting events (`start`, `token`, `sources`, `done`, `error`) that Phase 8 turns into SSE. The user's message is saved once accepted; the assistant message only after a complete successful generation, so an outage or interrupted stream leaves no partial reply.
+
+## 11. Phase 8 notes (API + streaming)
+
+**Endpoints** (all under `/api`, all require `Authorization: Bearer <jwt>`): `GET/POST /conversations`, `GET/DELETE /conversations/{id}`, `GET /conversations/{id}/messages`, `POST /chat/stream`; `GET /health` stays public. `POST /api/auth/profile` and the optional admin reindex belong with Phase 9 (they need the `profiles` table and role checks).
+
+**Auth seam** (`app/auth.py`): routes depend on `get_current_user`, which asks a `TokenVerifier` held in `app.state`. The default verifier rejects everything (fail closed) until Phase 9 installs the Supabase JWT verifier. Request bodies use `extra="forbid"`, so a client-sent `user_id` is a 422.
+
+**SSE protocol** (`event: <type>` + one-line JSON `data:`): `start{conversation_id,intent}` -> `token{text}`* -> `sources{sources,consulted,abstained}` -> `done{status,message_id}`; or a terminal `error{code,message}` (`provider_unavailable`, `stream_interrupted`, `internal_error`). `: ping` comment lines every 15 s keep proxies from closing idle connections; `X-Accel-Buffering: no` stops proxy buffering.
+
+**Errors before vs after the stream opens:** the first event is pulled before the response is returned, so an unknown/foreign conversation id (404) or a database outage (503) is a real HTTP error. Failures after that point can only be `error` events because the 200 status is already sent. Unexpected exceptions become a generic message; details go only to server logs.
+
+**Disconnects:** if the client leaves, the generator is cancelled and closed; since the assistant message is saved only after a complete answer, nothing partial is stored.
+
+**Lazy loading:** the index, embedder and LLM load on the first API call (in a thread, under a lock) and a missing index gives a 503 telling the operator to run the build script. In production, if Supabase is not configured the API refuses instead of silently using in-memory storage.

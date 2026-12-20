@@ -3,16 +3,19 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import health
+from app.api import health, routes
+from app.auth import FailClosedVerifier, TokenVerifier
 from app.config import Settings, get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
 from app.core.middleware import RequestContextMiddleware
+from app.services.container import Services
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, services: Services | None = None,
+               verifier: TokenVerifier | None = None) -> FastAPI:
     settings = settings or get_settings()
     setup_logging(settings.log_level)
 
@@ -23,6 +26,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.state.settings = settings
+    app.state.services = services  # None => built lazily on first API call (index + LLM load)
+    app.state.verifier = verifier or FailClosedVerifier()  # Phase 9 installs the real JWT verifier
 
     origins = settings.allowed_origins
     if origins:
@@ -37,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     register_exception_handlers(app)
     app.include_router(health.router)
+    app.include_router(routes.router)
 
     logger.info("%s started (env=%s)", settings.app_name, settings.environment)
     return app
