@@ -76,3 +76,21 @@ Each phase ends with a summary, files changed, and real test output.
 - **Embeddings**: `all-MiniLM-L6-v2` by default. `local-hash-v1` is a download-free development stand-in. The index records model + dimension and refuses to load/search under a different one.
 - **Index**: `IndexFlatIP` on normalised vectors, atomic rebuild (temp dir then swap), duplicate detection by content hash, version id derived from chunk hashes.
 - **Command**: `cd backend && python -m scripts.build_index` (add `--embedding-model local-hash-v1` for the stand-in).
+
+## 7. Phase 4 notes (intent router and function calling)
+
+Order of decisions in `agents/intent_router.py`:
+1. empty / over 2000 chars -> fixed message.
+2. **Whole-message greeting** (regex on the normalised text) -> fixed reply, no LLM. "hi, what is the refund rule?" is *not* a greeting and continues.
+3. **PNR number + the word "pnr"** -> fixed "live data unsupported" reply; the number is never sent to an LLM (personal data) and we cannot look up live status anyway.
+4. **LLM function calling** over exactly four tools (`handle_greeting`, `handle_out_of_domain`, `handle_railway_question`, `handle_unsupported_railway_question`), forced selection, last 4 turns of history for follow-ups.
+5. Anything else (provider error, timeout 8 s, unknown tool, bad arguments, implausible greeting verdict) -> keyword + context fallback. Fallback sends off-topic text to the canned out-of-domain reply, not to RAG.
+
+Why this is safe:
+- Tool arguments are **closed enums** (`extra="forbid"`), so the model cannot smuggle free text into a reply, a retrieval query or code.
+- The handler table is a fixed dict; model-supplied names never select code dynamically.
+- The retrieval query is always the user's own message, never model output.
+- User text is wrapped in `<user_message>` tags with the closing tag neutralised, and the prompt says it is data.
+- Even a successfully injected "railway" verdict only reaches RAG, which has its own relevance threshold and grounding rules.
+- `app/agents` imports no retrieval code (checked by an AST test), so canned replies cannot trigger embeddings or FAISS.
+- `handle_railway_question` is chosen for *any* railway rule/policy question; whether the KB can answer is decided by retrieval (abstention), not by the router.
